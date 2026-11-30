@@ -96,6 +96,13 @@ class PropertySquareStrategy(SquareStrategy):
         'message': f"Went bankrupt while paying ${rent} paid ${result['paid_amount']}"
       }
 
+    if result.get('pending'):
+      return {
+        'message': f"Owes ${rent} rent to {property.owner.user.username} - raise the cash to pay",
+        'debt_pending': True,
+        'amount_owed': rent,
+      }
+
     return {
       'message': f"Paid ${result['paid_amount']} rent to {property.owner.user.username}",
       'rent_paid': rent,
@@ -113,6 +120,14 @@ class TaxSquareStrategy(SquareStrategy):
         'message': f"Went bankrupt while paying ${tax_amount} paid ${result['paid_amount']}",
         'amount': result['paid_amount'],
         'is_bankrupt': result['is_bankrupt']
+      }
+
+    if result.get('pending'):
+      return {
+        'message': f"Owes ${tax_amount} in taxes - raise the cash to pay",
+        'debt_pending': True,
+        'amount_owed': tax_amount,
+        'is_bankrupt': False,
       }
 
     return {

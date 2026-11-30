@@ -83,6 +83,13 @@ class GamePlayer(models.Model):
   doubles_count = models.IntegerField(default=0)
   has_rolled = models.BooleanField(default=False)
   is_active = models.BooleanField(default=True)
+  # A debt the player cannot pay from cash but could raise by selling houses
+  # and mortgaging. 0 means no debt. `debt_creditor` is who is owed; None
+  # means the bank.
+  debt_amount = models.IntegerField(default=0)
+  debt_creditor = models.ForeignKey(
+    'self', null=True, blank=True, on_delete=models.SET_NULL, related_name='debts_owed_to'
+  )
   joined_at = models.DateTimeField(auto_now_add=True)
 
   class Meta:

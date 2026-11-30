@@ -125,6 +125,24 @@ class GameConsumer(AsyncWebsocketConsumer):
             'data': event['data']
         }))
     
+    async def house_sold(self, event):
+        await self.send(text_data=json.dumps({
+            'type': 'house_sold',
+            'data': event['data']
+        }))
+
+    async def property_mortgaged(self, event):
+        await self.send(text_data=json.dumps({
+            'type': 'property_mortgaged',
+            'data': event['data']
+        }))
+
+    async def property_unmortgaged(self, event):
+        await self.send(text_data=json.dumps({
+            'type': 'property_unmortgaged',
+            'data': event['data']
+        }))
+
     async def turn_ended(self, event):
         await self.send(text_data=json.dumps({
             'type': 'turn_ended',

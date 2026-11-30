@@ -12,6 +12,7 @@ needs, in order, instead of re-typing them.
 
 from game import turn_order
 from game.exceptions import (
+  DebtOutstanding,
   InvalidGameState,
   NotYourTurn,
   PlayerBankrupt,
@@ -50,3 +51,11 @@ def require_not_in_jail(game_player):
 def require_not_rolled(game_player):
   if game_player.has_rolled:
     raise InvalidAction('Already rolled this turn - end your turn before rolling again')
+
+
+def require_no_debt(game_player):
+  if game_player.debt_amount > 0:
+    raise DebtOutstanding(
+      f'You owe ${game_player.debt_amount}. Sell houses or mortgage properties '
+      f'to raise the cash, then pay the debt'
+    )

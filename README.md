@@ -35,9 +35,9 @@ All endpoints except login/register require `Authorization: Token <key>`.
 
 Connect to `ws://<host>/ws/game/<game_id>/?token=<key>`. Close codes: `4001` auth failure, `4003` not a player in this game.
 
-Send JSON `{"action": "<name>", ...}`. Actions: `roll_dice`, `start_game`, `end_turn`, `buy_property`, `game_state`, `build_house`, `sell_house`, `pay_bail`, `use_jail_card`, `leave_game`.
+Send JSON `{"action": "<name>", ...}`. Actions: `roll_dice`, `start_game`, `end_turn`, `buy_property`, `game_state`, `build_house`, `sell_house`, `mortgage_property`, `unmortgage_property`, `pay_bail`, `use_jail_card`, `leave_game`.
 
-The server sends `{"type": "<event>", "data": ...}`. Events: `game_state`, `game_started`, `game_update`, `dice_rolled`, `property_purchased`, `house_built`, `turn_ended`, `bail_paid`, `jail_card_used`, `game_left`, and `error` (with `message`).
+The server sends `{"type": "<event>", "data": ...}`. Events: `game_state`, `game_started`, `game_update`, `dice_rolled`, `property_purchased`, `house_built`, `house_sold`, `property_mortgaged`, `property_unmortgaged`, `turn_ended`, `bail_paid`, `jail_card_used`, `game_left`, and `error` (with `message`).
 
 ---
 

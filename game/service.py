@@ -4,10 +4,15 @@ import random
 
 from django.db import transaction
 
-from game import turn_order, bankruptcy, jail, preconditions
+from game import bank, turn_order, bankruptcy, jail, mortgage, preconditions
 from game.game_over import check_game_over
 from game.game_player import resolve as resolve_game_player
-from game.property_queries import owns_entire_group, other_house_counts
+from game.property_queries import (
+  group_has_houses,
+  group_has_mortgage,
+  other_house_counts,
+  owns_entire_group,
+)
 from game.enums import SquareType
 from game.strategies.square_strategy import SquareStrategyFactory
 
@@ -20,6 +25,7 @@ from .exceptions import (
   InvalidGameState,
   NoJailCardsAvailable,
   NotAuthorized,
+  MortgageRuleViolation,
   NotPropertyOwner,
   PlayerNotFound,
   PropertyAlreadyOwned,
@@ -607,6 +613,11 @@ class GameService:
         f"Must own all {color_group.name} properties to build on {property.square.name}"
       )
 
+    if group_has_mortgage(color_group, game):
+      raise BuildRuleViolation(
+        f"Cannot build on {property.square.name}: a {color_group.name} property is mortgaged"
+      )
+
     if property.houses + number_of_houses > 5:
       raise BuildRuleViolation(
         f"Cannot have more than 5 houses/1 hotel on {property.square.name} (current: {property.houses})"
@@ -649,6 +660,124 @@ class GameService:
         'houses': property.houses,
         'cost': construction_cost,
         'player_money': game_player.money
+      }
+    }
+
+  @staticmethod
+  def _get_own_mortgageable_property(game, player, property_id):
+    """
+    Look up `property_id` in `game` and check it is a street, railroad or
+    utility that `player` owns - the checks mortgaging and unmortgaging share.
+    """
+    try:
+      property = Property.objects.select_related('square', 'owner', 'square__color_group').get(
+        id=property_id, game=game
+      )
+    except Property.DoesNotExist:
+      raise PropertyNotFound('Property not found')
+
+    if property.square.square_type not in [
+        SquareType.PROPERTY,
+        SquareType.RAIL_ROAD,
+        SquareType.UTILITY
+    ]:
+      raise MortgageRuleViolation(f"{property.square.name} cannot be mortgaged")
+
+    if property.owner is None or property.owner.id != player.id:
+      raise NotPropertyOwner(
+        f"Player {player.user.username} does not own {property.square.name}"
+      )
+
+    if property.square.price is None:
+      raise MortgageRuleViolation(f"{property.square.name} does not have a valid price")
+
+    return property
+
+  @staticmethod
+  @service_result
+  @transaction.atomic
+  def mortgage_property(game_id, player_id, property_id):
+    """
+    Mortgage a property to the bank for half its price.
+
+    A mortgaged property collects no rent, and none of its color group may
+    have buildings: sell those first.
+    """
+    game = _get_game(game_id)
+    player = _get_player(player_id)
+    game_player = resolve_game_player(game, player)
+
+    preconditions.require_playing(game)
+    preconditions.require_current_player(game, game_player)
+    preconditions.require_active(game_player)
+
+    property = GameService._get_own_mortgageable_property(game, player, property_id)
+    name = property.square.name
+
+    if property.is_mortgaged:
+      raise MortgageRuleViolation(f"{name} is already mortgaged")
+
+    color_group = property.square.color_group
+    if color_group is not None and group_has_houses(color_group, game):
+      raise MortgageRuleViolation(
+        f"Sell every building in {color_group.name} before mortgaging {name}"
+      )
+
+    payout = mortgage.mortgage_value(property.square.price)
+    property.is_mortgaged = True
+    property.save(update_fields=['is_mortgaged'])
+    bank.transfer(None, game_player, payout)
+
+    return {
+      'success': True,
+      'message': f"{player.user.username} mortgaged {name} for ${payout}",
+      'data': {
+        'property_id': property.id,
+        'property_name': name,
+        'is_mortgaged': True,
+        'amount': payout,
+        'player_money': game_player.money,
+      }
+    }
+
+  @staticmethod
+  @service_result
+  @transaction.atomic
+  def unmortgage_property(game_id, player_id, property_id):
+    """Lift a mortgage by paying the bank the loan plus 10% interest."""
+    game = _get_game(game_id)
+    player = _get_player(player_id)
+    game_player = resolve_game_player(game, player)
+
+    preconditions.require_playing(game)
+    preconditions.require_current_player(game, game_player)
+    preconditions.require_active(game_player)
+
+    property = GameService._get_own_mortgageable_property(game, player, property_id)
+    name = property.square.name
+
+    if not property.is_mortgaged:
+      raise MortgageRuleViolation(f"{name} is not mortgaged")
+
+    cost = mortgage.unmortgage_cost(property.square.price)
+    if game_player.money < cost:
+      raise InsufficientFunds(
+        f"Not enough money to unmortgage {name}! Need ${cost}, have ${game_player.money}"
+      )
+
+    property.is_mortgaged = False
+    property.save(update_fields=['is_mortgaged'])
+    bank.transfer(game_player, None, cost)
+
+    return {
+      'success': True,
+      'message': f"{player.user.username} paid ${cost} to unmortgage {name}",
+      'data': {
+        'property_id': property.id,
+        'property_name': name,
+        'is_mortgaged': False,
+        'amount': cost,
+        'player_money': game_player.money,
       }
     }
 

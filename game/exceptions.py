@@ -102,3 +102,11 @@ class NotPropertyOwner(GameError):
 
 class BuildRuleViolation(GameError):
   """Building would break the monopoly / even-build / max-houses rules."""
+
+
+class MortgageRuleViolation(GameError):
+  """Mortgaging or unmortgaging would break the mortgage rules."""
+
+
+class DebtOutstanding(GameError):
+  """The player owes money and must settle it before doing anything else."""

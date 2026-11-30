@@ -26,3 +26,17 @@ def other_house_counts(property, color_group, game):
     .exclude(id=property.id)
     .values_list('houses', flat=True)
   )
+
+
+def group_has_houses(color_group, game):
+  """Whether any property in `color_group` has a house or hotel on it."""
+  return Property.objects.filter(
+    square__color_group=color_group, game=game, houses__gt=0
+  ).exists()
+
+
+def group_has_mortgage(color_group, game):
+  """Whether any property in `color_group` is mortgaged."""
+  return Property.objects.filter(
+    square__color_group=color_group, game=game, is_mortgaged=True
+  ).exists()

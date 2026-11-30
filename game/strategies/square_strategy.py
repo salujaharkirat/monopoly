@@ -6,9 +6,17 @@ from game.game_player import resolve as resolve_game_player
 from game.rent_calculator import RentCalculator
 from game.models import GamePlayer, Square, Game, Property
 
+from django.db.models import Sum
+
 from game.constants import CHANCE_CARDS, COMMUNITY_CHEST_CARDS
 from game.strategies.card_strategy import CardStrategyFactory
-from game.enums import SquareType
+from game.enums import CardType, SquareType
+
+# One Get Out of Jail Free card lives in each deck.
+JAIL_CARDS_IN_PLAY = sum(
+  1 for card in CHANCE_CARDS + COMMUNITY_CHEST_CARDS
+  if card.get('type') == CardType.GET_OUT_OF_JAIL
+)
 
 
 class SquareStrategy(ABC):
@@ -136,11 +144,32 @@ class CardSquareStrategy(SquareStrategy):
     self._deck_name = deck_name
     self._label = label
 
-  def draw(self):
-    return random.choice(self._deck)
+  def draw(self, game=None):
+    """
+    Pick the next card.
+
+    A held Get Out of Jail Free card is out of its deck until it is used, so
+    once every one of them is held (`JAIL_CARDS_IN_PLAY`) the card cannot be
+    drawn again. Only active players count: a bankrupt player's cards are
+    back in the decks.
+
+    Which deck a held card came from is not recorded, so with one held the
+    jail card stays drawable from both decks. The cap on the total is exact.
+    """
+    deck = self._deck
+    if game is not None and self._jail_cards_held(game) >= JAIL_CARDS_IN_PLAY:
+      deck = [card for card in deck if card.get('type') != CardType.GET_OUT_OF_JAIL]
+    return random.choice(deck)
+
+  @staticmethod
+  def _jail_cards_held(game):
+    held = GamePlayer.objects.filter(game=game, is_active=True).aggregate(
+      total=Sum('get_out_of_jail_cards')
+    )['total']
+    return held or 0
 
   def execute(self, game_player: GamePlayer, square: Square, game: Game, dice_roll: int = 0):
-    card = self.draw()
+    card = self.draw(game)
     strategy = CardStrategyFactory.get_strategy(card.get('type'))
     outcome = strategy.execute(game_player, square, game, card)
 

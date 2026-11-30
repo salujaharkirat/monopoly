@@ -122,14 +122,30 @@ class AdvanceToPropertyStrategy(CardStrategy):
 
 
 class MoveBackStrategy(CardStrategy):
+  """
+  Move back, then resolve the square landed on exactly as if the player had
+  rolled there: rent, tax, a purchase offer, even another card.
+
+  Moving backwards never passes GO, so nothing is collected on the way.
+  """
+
   def execute(self, game_player: GamePlayer, square: Square, game: Game, card: dict):
+    # Imported here: square_strategy imports this module for its card deck.
+    from game.strategies.square_strategy import SquareStrategyFactory
+
     spaces = card.get('spaces', 0)
     game_player.position = (game_player.position - spaces) % 40
-    # TODO: Add rent, tax, go to jail
-    game_player.save()
+    game_player.save(update_fields=['position'])
+
+    landed_on = Square.objects.get(position=game_player.position)
+    outcome = SquareStrategyFactory.get_strategy(landed_on.square_type).execute(
+      game_player, landed_on, game
+    )
+
     return {
       'amount': 0,
-      'message': f"Moved back {spaces} spaces",
+      **outcome,
+      'message': f"Moved back {spaces} spaces to {landed_on.name} - {outcome['message']}",
       'new_position': game_player.position,
     }
 

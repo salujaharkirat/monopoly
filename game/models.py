@@ -78,6 +78,7 @@ class GamePlayer(models.Model):
   money = models.IntegerField(default=2000)
   position = models.IntegerField(default=0)
   is_in_jail = models.BooleanField(default=False)
+  jail_turns = models.IntegerField(default=0)
   get_out_of_jail_cards = models.IntegerField(default=0)
   doubles_count = models.IntegerField(default=0)
   has_rolled = models.BooleanField(default=False)

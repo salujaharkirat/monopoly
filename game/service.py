@@ -153,7 +153,6 @@ class GameService:
 
     preconditions.require_playing(game)
     preconditions.require_current_player(game, game_player)
-    preconditions.require_not_in_jail(game_player)
     preconditions.require_active(game_player)
     preconditions.require_not_rolled(game_player)
 
@@ -163,10 +162,24 @@ class GameService:
     is_doubles = dice1 == dice2
     old_position = game_player.position
 
-    game_player.doubles_count = game_player.doubles_count + 1 if is_doubles else 0
-    # Doubles earn another roll this same turn; anything else uses it up -
-    # end_turn clears this again once the player is done.
-    game_player.has_rolled = not is_doubles
+    # A jailed player's roll is an attempt to escape: it either frees them
+    # (and they move this roll), or it ends their turn where they stand.
+    left_jail = False
+    if game_player.is_in_jail:
+      stayed = GameService._try_to_leave_jail(game, game_player, dice1, dice2)
+      if stayed is not None:
+        return stayed
+      left_jail = True
+
+    if left_jail:
+      # Rolling out of jail never earns another roll, even on doubles.
+      game_player.doubles_count = 0
+      game_player.has_rolled = True
+    else:
+      game_player.doubles_count = game_player.doubles_count + 1 if is_doubles else 0
+      # Doubles earn another roll this same turn; anything else uses it up -
+      # end_turn clears this again once the player is done.
+      game_player.has_rolled = not is_doubles
 
     if is_doubles and game_player.doubles_count >= 3:
       jail.send_to_jail(game_player)
@@ -224,8 +237,8 @@ class GameService:
 
     # Landing in jail ends the turn even on doubles - the doubles bonus never
     # applies once you're sent to jail. game_player.is_in_jail is only True if
-    # this roll just caused it (an already-jailed player never reaches this
-    # line - roll_dice rejects them earlier).
+    # this roll just caused it: a player who started the roll in jail either
+    # got out of it above or already returned from _try_to_leave_jail.
     if game_player.is_in_jail:
       turn_order.advance_turn(game)
 
@@ -247,6 +260,73 @@ class GameService:
     }
 
   @staticmethod
+  def _try_to_leave_jail(game, game_player, dice1, dice2):
+    """
+    One roll from inside jail.
+
+    Doubles free the player. Anything else is a failed attempt: the player
+    stays and their turn ends - except on the third failed attempt
+    (`jail.MAX_JAIL_TURNS`), when they must pay bail and then move this roll.
+
+    Returns `None` when the player is now free to move, otherwise the
+    response `roll_dice` should send back (still in jail, or bankrupt).
+    """
+    total = dice1 + dice2
+    dice = {
+      'dice1': dice1,
+      'dice2': dice2,
+      'is_doubles': dice1 == dice2,
+      'old_position': jail.JAIL_POSITION,
+      'new_position': jail.JAIL_POSITION,
+      'passed_go': False,
+      'total': total,
+    }
+
+    if dice1 == dice2:
+      jail.release_from_jail(game_player)
+      return None
+
+    game_player.jail_turns += 1
+
+    if game_player.jail_turns < jail.MAX_JAIL_TURNS:
+      game_player.save(update_fields=['jail_turns'])
+      turn_order.advance_turn(game)
+      return {
+        'success': True,
+        'data': {
+          'dice': dice,
+          'square_result': {
+            'message': (
+              f'No doubles - still in jail '
+              f'({game_player.jail_turns}/{jail.MAX_JAIL_TURNS} attempts used)'
+            ),
+            'in_jail': True,
+            'jail_turns': game_player.jail_turns,
+          },
+          'game_state': GameDetailSerializer(game).data
+        }
+      }
+
+    # Third failure: the fine is compulsory, and the player then moves.
+    result = bankruptcy.settle_debt(game_player, None, jail.BAIL_AMOUNT)
+
+    if result['is_bankrupt']:
+      turn_order.advance_turn(game)
+      return {
+        'success': False,
+        'data': {},
+        'is_bankrupt': True,
+        'message': (
+          f"{game_player.player.user.username} could not pay the "
+          f"${jail.BAIL_AMOUNT} fine to leave jail"
+        ),
+        **(check_game_over(game) or {})
+      }
+
+    jail.release_from_jail(game_player)
+    return None
+
+  @staticmethod
   @service_result
   @transaction.atomic
   def pay_bail(game_id, player_id):
@@ -260,19 +340,18 @@ class GameService:
     preconditions.require_current_player(game, game_player)
     preconditions.require_in_jail(game_player)
 
-    result = bankruptcy.settle_debt(game_player, None, 50)
+    result = bankruptcy.settle_debt(game_player, None, jail.BAIL_AMOUNT)
 
     if result['is_bankrupt']:
       turn_order.advance_turn(game)
       return {
         'success': False,
-        'message': f'{player.user.username} went bankrupt playing ${result['paid_amount']}',
+        'message': f'{player.user.username} went bankrupt paying ${result['paid_amount']}',
         'data': {},
         **(check_game_over(game) or {})
       }
 
-    game_player.is_in_jail = False
-    game_player.save(update_fields=['is_in_jail'])
+    jail.release_from_jail(game_player)
 
     return {
       'success': True,
@@ -301,8 +380,7 @@ class GameService:
       raise NoJailCardsAvailable('No Get Out of Jail Free cards held')
 
     game_player.get_out_of_jail_cards -= 1
-    game_player.is_in_jail = False
-    game_player.save(update_fields=['is_in_jail', 'get_out_of_jail_cards'])
+    jail.release_from_jail(game_player)
 
     return {
       'success': True,

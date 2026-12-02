@@ -106,7 +106,3 @@ class BuildRuleViolation(GameError):
 
 class MortgageRuleViolation(GameError):
   """Mortgaging or unmortgaging would break the mortgage rules."""
-
-
-class DebtOutstanding(GameError):
-  """The player owes money and must settle it before doing anything else."""
